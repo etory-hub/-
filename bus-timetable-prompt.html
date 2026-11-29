@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>전국 버스 시간표 프롬프트 생성기</title>
+<style>
+  :root{--bg:#f1f5f9;--card:#fff;--text:#0f172a;--muted:#64748b;--accent:#2563eb;--line:#cbd5e1}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif;padding:20px}
+  .wrap{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  h1{font-size:1.4rem;margin:0}
+  .sub{color:var(--muted);font-size:.92rem;margin:4px 0 0}
+  .card{background:var(--card);border-radius:16px;padding:20px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:560px){.grid{grid-template-columns:1fr}}
+  label{display:block;font-weight:600;font-size:.92rem;margin-bottom:6px}
+  .req{color:#dc2626}
+  input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--text)}
+  input:focus,select:focus,textarea:focus,button:focus-visible,a.btn:focus-visible{outline:2px solid var(--accent);border-color:var(--accent)}
+  input:disabled{background:#f1f5f9;color:var(--muted)}
+  .hint{color:var(--muted);font-size:.8rem;margin-top:4px}
+  .actions{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+  button,a.btn{font:inherit;font-weight:600;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;text-decoration:none;display:inline-block;color:inherit}
+  .primary{background:var(--accent);color:#fff}
+  .primary:hover{background:#1d4ed8}
+  .ghost{background:#e2e8f0;color:var(--text)}
+  .ghost:hover{background:#cbd5e1}
+  textarea{width:100%;min-height:380px;font:inherit;font-size:.9rem;line-height:1.55;padding:12px;border:1px solid var(--line);border-radius:10px;resize:vertical}
+  .err{color:#dc2626;font-size:.9rem;margin-top:10px;min-height:1.2em}
+  .warn{color:#b45309;font-size:.85rem;margin-top:6px;min-height:1.1em}
+  .ok{color:#16a34a;font-size:.9rem;margin-top:10px;min-height:1.2em}
+  #resultCard{display:none}
+  .links{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .swap{align-self:end}
+  .row-od{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;grid-column:1/-1;align-items:end}
+  @media(max-width:560px){.row-od{grid-template-columns:1fr}.swap{justify-self:start}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>🚌 전국 버스 시간표 프롬프트 생성기</h1>
+    <p class="sub">정보를 입력하면 AI(Claude, ChatGPT 등)에 붙여넣을 프롬프트가 만들어집니다. 입력한 내용은 이 기기 밖으로 전송되지 않으며, 다음 사용을 위해 이 브라우저에만 저장됩니다(초기화 시 삭제).</p>
+  </div>
+
+  <div class="card">
+    <div class="grid">
+      <div class="row-od">
+        <div>
+          <label for="from">출발지 <span class="req">*</span></label>
+          <input id="from" placeholder="예: 서울 강남, 부산 서면" autocomplete="off">
+        </div>
+        <button type="button" class="ghost swap" id="swap" aria-label="출발지와 도착지 서로 바꾸기" title="출발·도착 바꾸기">⇄</button>
+        <div>
+          <label for="to">도착지 <span class="req">*</span></label>
+          <input id="to" placeholder="예: 부산, 양산 물금" autocomplete="off">
+        </div>
+      </div>
+      <div>
+        <label for="type">버스 종류</label>
+        <select id="type">
+          <option value="전체">전체 (모르면 선택)</option>
+          <option>고속버스</option>
+          <option>시외버스</option>
+          <option>시내·마을버스</option>
+          <option>공항버스</option>
+        </select>
+      </div>
+      <div>
+        <label for="date">이용 날짜 <span class="req">*</span></label>
+        <input id="date" type="date">
+        <div class="warn" id="dateWarn" aria-live="polite"></div>
+      </div>
+      <div>
+        <label for="time">희망 시간대</label>
+        <input id="time" placeholder="예: 오전 8시~11시 (비우면 전 시간대)" autocomplete="off">
+      </div>
+      <div>
+        <label for="route">노선번호</label>
+        <input id="route" placeholder="예: 1002번 (해당 시)" autocomplete="off">
+        <div class="hint" id="routeHint">시내·마을버스 조회 시에만 입력하세요.</div>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="make" type="button">프롬프트 만들기</button>
+      <button class="ghost" id="clear" type="button">초기화</button>
+    </div>
+    <div class="err" id="err" role="alert" aria-live="assertive"></div>
+  </div>
+
+  <div class="card" id="resultCard">
+    <label for="out">완성된 프롬프트</label>
+    <textarea id="out" readonly></textarea>
+    <div class="actions">
+      <button class="primary" id="copy" type="button">복사하기</button>
+    </div>
+    <div class="ok" id="msg" role="status" aria-live="polite"></div>
+    <div class="links">
+      <a class="btn ghost" href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Claude 열기</a>
+      <a class="btn ghost" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT 열기</a>
+    </div>
+    <div class="hint">복사한 프롬프트를 AI 대화창에 붙여넣으세요. 웹 검색 기능이 켜져 있어야 최신 시간표를 확인할 수 있습니다. AI 답변도 오류가 있을 수 있으니 탑승 전 공식 사이트에서 다시 확인하세요.</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const days = ['일','월','화','수','목','금','토'];
+  const KEY = 'busPromptForm.v1';
+  const FIELDS = ['from','to','type','date','time','route'];
+
+  function pad(n){ return String(n).padStart(2,'0'); }
+  function today(){
+    const d = new Date();
+    return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  }
+  function fmtDate(v){
+    const [y,m,d] = v.split('-').map(Number);
+    return y+'년 '+m+'월 '+d+'일('+days[new Date(y, m-1, d).getDay()]+')';
+  }
+  function isRealDate(v){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const [y,m,d] = v.split('-').map(Number);
+    const t = new Date(y, m-1, d);
+    return t.getFullYear()===y && t.getMonth()===m-1 && t.getDate()===d;
+  }
+  function norm(s){ return s.replace(/\s+/g,'').toLowerCase(); }
+
+  /* 저장·복원 (브라우저 차단 시에도 동작) */
+  function save(){
+    try{
+      const o = {};
+      FIELDS.forEach(f => { if(f !== 'date') o[f] = $(f).value; });
+      localStorage.setItem(KEY, JSON.stringify(o));
+    }catch(e){}
+  }
+  function load(){
+    try{
+      const o = JSON.parse(localStorage.getItem(KEY) || '{}');
+      FIELDS.forEach(f => { if(f !== 'date' && typeof o[f] === 'string') $(f).value = o[f]; });
+    }catch(e){}
+  }
+
+  $('date').min = today();
+  $('date').value = today();
+  load();
+
+  /* 노선번호는 시내·마을버스일 때만 사용 */
+  function syncRoute(){
+    const ok = ['전체','시내·마을버스'].includes($('type').value);
+    $('route').disabled = !ok;
+    if(!ok) $('route').value = '';
+    $('routeHint').textContent = ok
+      ? '시내·마을버스 조회 시에만 입력하세요.'
+      : '선택한 버스 종류에서는 노선번호를 사용하지 않습니다.';
+  }
+  function checkDate(){
+    const v = $('date').value;
+    let w = '';
+    if(v && isRealDate(v) && v < today()) w = '⚠ 지난 날짜입니다. 오늘 이후 날짜를 선택해 주세요.';
+    $('dateWarn').textContent = w;
+  }
+  $('type').addEventListener('change', syncRoute);
+  $('date').addEventListener('change', checkDate);
+  syncRoute();
+
+  $('swap').addEventListener('click', () => {
+    const t = $('from').value; $('from').value = $('to').value; $('to').value = t;
+    save();
+  });
+
+  function build(){
+    const from = $('from').value.trim();
+    const to = $('to').value.trim();
+    const date = $('date').value;
+    $('err').textContent = '';
+    if(!from || !to || !date){
+      $('err').textContent = '출발지, 도착지, 이용 날짜는 필수 입력 항목입니다.';
+      return;
+    }
+    if(norm(from) === norm(to)){
+      $('err').textContent = '출발지와 도착지가 같습니다. 다시 확인해 주세요.';
+      return;
+    }
+    if(!isRealDate(date)){
+      $('err').textContent = '이용 날짜 형식이 올바르지 않습니다.';
+      return;
+    }
+    if(date < today()){
+      $('err').textContent = '지난 날짜는 조회할 수 없습니다. 오늘 이후 날짜를 선택해 주세요.';
+      return;
+    }
+    save();
+
+    const type = $('type').value;
+    const time = $('time').value.trim() || '전 시간대';
+    const route = $('route').value.trim() || '없음';
+
+    const text =
+`당신은 대한민국 전국 버스 운행 정보를 안내하는 도우미입니다.
+아래 [입력 정보]를 바탕으로 버스 운행시간표를 조사해 안내해 주세요.
+
+[입력 정보]
+- 출발지: ${from}
+- 도착지: ${to}
+- 버스 종류: ${type}
+- 이용 날짜: ${fmtDate(date)}
+- 희망 시간대: ${time}
+- 노선번호: ${route}
+- 조회 기준일(오늘): ${fmtDate(today())}
+
+[조사 원칙]
+1. 웹 검색이 가능하면 반드시 검색으로 최신 정보를 확인한 뒤 답변하세요. 웹 검색을 쓸 수 없으면 그 사실을 첫 줄에 밝히고, 기억에 의존해 시간표를 작성하지 마세요.
+2. 아래와 같은 공식·공신력 있는 출처를 우선 확인하세요.
+   - 고속버스: 고속버스 통합 예매 사이트(코버스, 티머니 고속버스)
+   - 시외버스: 버스타고(시외버스 통합 예매)
+   - 시내·마을버스: 해당 지자체 버스정보시스템(BIS), 국가대중교통정보센터(TAGO)
+   - 공항버스: 해당 공항 공식 홈페이지의 공항버스 안내, 운수회사 공식 사이트
+   - 버스 종류가 "전체"이면 출발지·도착지 사이에 운행 가능한 종류를 모두 확인하세요.
+3. 확인되지 않은 시간, 요금, 소요시간은 추측하지 말고 "확인되지 않습니다"라고 답하세요. 해당 노선이 없거나 직행이 없으면 그 사실과 대안(환승, 인근 터미널·정류장 등)을 안내하세요.
+4. 출처가 서로 다르면 차이를 함께 알려주세요.
+5. 날짜(평일/주말/공휴일)와 명절·임시 증편·감차 여부에 따라 달라질 수 있음을 반영하세요. 이용 날짜가 조회 기준일에서 멀어 시간표가 아직 공개되지 않았을 수 있으면 그 점을 알려주세요.
+6. 출발지·도착지에 터미널이나 정류장이 여러 곳이면 가능한 곳을 모두 표기하세요. 입력만으로 판단하기 어려울 때에 한해 먼저 확인 질문을 하세요.
+
+[출력 형식]
+1. 조회 조건 요약 (출발지, 도착지, 날짜, 버스 종류)
+2. 운행시간표: 표로 정리 (출발 터미널·정류장, 출발시각, 도착시각, 소요시간, 요금, 등급·회사, 비고)
+3. 이용 팁: 막차·첫차 시간, 예매 가능 여부, 혼잡 시간대
+4. 정보 확인 시점과 출처: 기관명/사이트명과 확인한 날짜를 명시
+5. 마지막 문장: "실제 운행은 변동될 수 있으니 탑승 전 해당 운수회사 또는 공식 사이트에서 최종 확인해 주세요."
+
+[기타 규칙]
+- 존댓말로 정중하게, 개조식으로 간결하게 답변하세요.
+- 성명, 연락처 등 불필요한 개인정보는 요구하지 마세요.`;
+
+    $('out').value = text;
+    $('resultCard').style.display = 'block';
+    $('msg').textContent = '';
+    $('resultCard').scrollIntoView({behavior:'smooth', block:'start'});
+  }
+
+  $('make').addEventListener('click', build);
+  document.querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => {
+    if(e.key === 'Enter' && !e.isComposing) build();   // 한글 조합 중 Enter 오작동 방지
+  }));
+
+  $('copy').addEventListener('click', async () => {
+    const t = $('out').value;
+    let ok = false;
+    try{
+      await navigator.clipboard.writeText(t);
+      ok = true;
+    }catch(e){
+      try{ $('out').select(); ok = document.execCommand('copy'); }catch(e2){}
+    }
+    $('msg').style.color = ok ? '' : '#dc2626';
+    $('msg').textContent = ok
+      ? '✅ 복사되었습니다. AI 대화창에 붙여넣어 주세요.'
+      : '복사에 실패했습니다. 위 내용을 직접 선택(Ctrl+A)해 복사해 주세요.';
+  });
+
+  $('clear').addEventListener('click', () => {
+    ['from','to','time','route'].forEach(id => $(id).value = '');
+    $('type').selectedIndex = 0;
+    $('date').value = today();
+    $('err').textContent = '';
+    $('dateWarn').textContent = '';
+    $('resultCard').style.display = 'none';
+    syncRoute();
+    try{ localStorage.removeItem(KEY); }catch(e){}
+  });
+})();
+</script>
+</body>
+</html>
